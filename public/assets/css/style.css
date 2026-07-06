@@ -1,0 +1,292 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #000;
+}
+
+.app-container {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  pointer-events: none;
+}
+
+/* BACKGROUND MASTER GLOBAL */
+
+.master-bg {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: url("../images/background.jpg") no-repeat center center;
+  background-size: cover;
+  z-index: -1;
+}
+
+/* Base properti untuk kedua layer partikel */
+.particle-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: url("../images/particle.png") no-repeat center center;
+  background-size: cover;
+  z-index: 1;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+/* Base properti untuk kedua layer partikel */
+.particle-base {
+  opacity: 0.5;
+  filter: brightness(0.9);
+}
+
+/* Layer partikel yang berkedip */
+.particle-twinkle {
+  transform: scaleX(-1); /* Dibalik supaya pola partikel tidak bertumpuk */
+  animation: rapidSparkle 4s ease-in-out infinite alternate;
+}
+
+@keyframes rapidSparkle {
+  0%,
+  100% {
+    opacity: 0.1;
+    filter: brightness(0.5);
+  }
+  50% {
+    opacity: 0.9;
+    filter: brightness(1.5) drop-shadow(0 0 10px rgba(255, 200, 50, 0.7));
+  }
+}
+
+/* Layer gelombang emas */
+.swirl-container {
+  position: absolute;
+  left: 10vw;
+  width: 100vw;
+  bottom: 0vh;
+  z-index: 1;
+  pointer-events: none;
+
+  transform-style: preserve-3d;
+  perspective: 10000px;
+  mix-blend-mode: screen;
+  opacity: 0.5;
+}
+
+.swirl-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  mix-blend-mode: screen;
+
+  /* Efek gelombang halus */
+  animation: goldWaveMotion 8s ease-in-out infinite;
+}
+
+/* Efek gelombang halus */
+@keyframes goldWaveMotion {
+  0% {
+    transform: translateY(0) scaleY(1) skewX(0deg) rotate(0deg);
+    filter: brightness(1) drop-shadow(0 0 8px rgba(204, 164, 59, 0.3));
+  }
+  25% {
+    transform: translateY(-8px) scaleY(1.04) skewX(-2deg) rotate(0.5deg);
+    filter: brightness(1.2) drop-shadow(0 0 15px rgba(255, 215, 0, 0.5));
+  }
+  50% {
+    transform: translateY(4px) scaleY(0.96) skewX(2deg) rotate(-0.5deg);
+    filter: brightness(1.3) drop-shadow(0 0 20px rgba(255, 200, 50, 0.7));
+  }
+  75% {
+    transform: translateY(-4px) scaleY(1.02) skewX(-1deg) rotate(0.2deg);
+    filter: brightness(1.1) drop-shadow(0 0 12px rgba(204, 164, 59, 0.4));
+  }
+  100% {
+    transform: translateY(0) scaleY(1) skewX(0deg) rotate(0deg);
+    filter: brightness(1) drop-shadow(0 0 8px rgba(204, 164, 59, 0.3));
+  }
+}
+
+/* Canvas untuk menampilkan foto-foto */
+#photo-stream-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  z-index: 5;
+}
+
+/* Navbar */
+.running-navbar {
+  position: fixed;
+  top: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 80vw;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 10;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.gold-divider-vector {
+  position: absolute;
+  top: 0%;
+  left: 50%;
+  transform: translateX(-50%);
+
+  width: 100vw;
+  height: auto;
+  display: block;
+  mix-blend-mode: screen;
+  pointer-events: none;
+
+  animation: goldVectorTwinkle 4s ease-in-out infinite;
+}
+
+/* Animasi kelap-kelip vektor emas */
+@keyframes goldVectorTwinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.welcome-banner-img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+/* Kolom Branding */
+.col-branding {
+  width: 25vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  z-index: 15;
+  background: transparent;
+}
+
+.col-branding::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.6) 75%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  z-index: 6;
+  pointer-events: none;
+}
+
+.sidebar-main-img {
+  position: relative;
+  z-index: 7;
+  margin-top: 18vh;
+  width: 90%;
+  height: 70vh;
+  object-fit: contain;
+  display: block;
+  margin-left: 5%;
+}
+
+/* Kolom Gallery */
+.col-gallery-stream {
+  width: 50vw;
+  height: 100vh;
+}
+
+/* Kolom Kanan */
+.col-right-space {
+  width: 25vw;
+  height: 100vh;
+  display: flex;
+  position: relative;
+  z-index: 15;
+  pointer-events: none;
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.8) 0%,
+    rgba(0, 0, 0, 0.4) 70%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  opacity: 0;
+  transition: opacity 0.4s ease-in-out;
+}
+
+/* Ketika Zoom Gambar */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 25vh;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.85) 0%,
+    rgba(0, 0, 0, 0.5) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  z-index: 14;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease-in-out;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100vw;
+  height: 20vh;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.85) 0%,
+    rgba(0, 0, 0, 0.5) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  z-index: 14;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease-in-out;
+}
+
+body.has-zoom-active::before,
+body.has-zoom-active::after {
+  opacity: 1;
+}
+
+body.has-zoom-active .col-right-space {
+  opacity: 1;
+}

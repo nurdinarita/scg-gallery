@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SCG Gallery Control Center - Admin</title>
+    <style>
+      body {
+        background-color: #121212;
+        color: #e0e0e0;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        margin: 0;
+        padding: 40px;
+      }
+      .admin-box {
+        max-width: 1000px;
+        margin: 0 auto;
+        background: #1e1e1e;
+        padding: 30px;
+        border-radius: 8px;
+        border: 1px solid #d4af37;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      }
+      h1,
+      h2 {
+        color: #d4af37;
+        margin-top: 0;
+      }
+      .upload-zone {
+        border: 2px dashed #d4af37;
+        padding: 30px;
+        text-align: center;
+        border-radius: 6px;
+        background: rgba(212, 175, 55, 0.02);
+        margin-bottom: 30px;
+      }
+      input[type="file"] {
+        display: none;
+      }
+      .btn {
+        background: #d4af37;
+        color: #121212;
+        padding: 12px 24px;
+        border: none;
+        font-weight: bold;
+        border-radius: 4px;
+        cursor: pointer;
+        display: inline-block;
+        transition: background 0.3s;
+      }
+      .btn:hover {
+        background: #f3e5ab;
+      }
+      .grid-preview {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+        gap: 20px;
+        margin-top: 20px;
+      }
+      .img-card {
+        background: #2a2a2a;
+        border-radius: 4px;
+        overflow: hidden;
+        border: 1px solid #444;
+        position: relative;
+      }
+      .img-card img {
+        width: 100%;
+        height: 120px;
+        object-fit: cover;
+      }
+      .delete-btn {
+        background: #cc0000;
+        color: white;
+        border: none;
+        width: 100%;
+        padding: 8px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .delete-btn:hover {
+        background: #ff3333;
+      }
+      .nav-link {
+        color: #d4af37;
+        text-decoration: none;
+        display: inline-block;
+        margin-bottom: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="admin-box">
+      <a href="/" class="nav-link">← Kembali ke Tampilan Utama Galeri</a>
+      <h1>SCG Gallery Management</h1>
+      <p>
+        Unggah atau hapus aset foto mitra pelanggan terbaik untuk ditampilkan di
+        monitor utama.
+      </p>
+
+      <div class="upload-zone">
+        <p>Pilih file gambar dari komputer Anda (Mendukung JPG, PNG, WEBP)</p>
+        <label class="btn" for="fileInput">PILIH FOTO</label>
+        <input type="file" id="fileInput" multiple accept="image/*" />
+        <div id="fileCount" style="margin-top: 10px; color: #aaa"></div>
+        <button
+          class="btn"
+          id="uploadBtn"
+          style="
+            margin-top: 15px;
+            background: #2e7d32;
+            color: white;
+            display: none;
+          "
+        >
+          MULAI UNGGAH
+        </button>
+      </div>
+
+      <h2>Koleksi Foto Terpasang</h2>
+      <div class="grid-preview" id="gridPreview"></div>
+    </div>
+
+    <!-- <script>
+      const fileInput = document.getElementById("fileInput");
+      const fileCount = document.getElementById("fileCount");
+      const uploadBtn = document.getElementById("uploadBtn");
+      const gridPreview = document.getElementById("gridPreview");
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files.length > 0) {
+          fileCount.innerText = `${fileInput.files.length} file terpilih siap diunggah.`;
+          uploadBtn.style.display = "inline-block";
+        }
+      });
+
+      uploadBtn.addEventListener("click", async () => {
+        const formData = new FormData();
+        for (let i = 0; i < fileInput.files.length; i++) {
+          formData.append("photos", fileInput.files[i]);
+        }
+
+        try {
+          const res = await fetch("/api/upload", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          alert(data.message);
+          fileInput.value = "";
+          fileCount.innerText = "";
+          uploadBtn.style.display = "none";
+          fetchPhotos();
+        } catch (err) {
+          alert("Gagal mengupload file gambar.");
+        }
+      });
+
+      async function fetchPhotos() {
+        try {
+          const res = await fetch("/api/photos");
+          const photos = await res.json();
+          gridPreview.innerHTML = "";
+
+          photos.forEach((photo) => {
+            const card = document.createElement("div");
+            card.classList.add("img-card");
+            card.innerHTML = `
+                  <img src="/assets/uploads/${photo}">
+                  <button class="delete-btn" onclick="deletePhoto('${photo}')">HAPUS</button>
+              `;
+            gridPreview.appendChild(card);
+          });
+        } catch (err) {
+          console.error("Gagal memuat foto statis:", err);
+        }
+      }
+
+      async function deletePhoto(filename) {
+        if (
+          confirm("Apakah Anda yakin ingin menghapus foto ini dari galeri?")
+        ) {
+          try {
+            await fetch(`/api/photos/${filename}`, { method: "DELETE" });
+            fetchPhotos();
+          } catch (err) {
+            alert("Gagal menghapus foto.");
+          }
+        }
+      }
+
+      fetchPhotos();
+    </script> -->
+
+    <script>
+      const fileInput = document.getElementById("fileInput");
+      const fileCount = document.getElementById("fileCount");
+      const uploadBtn = document.getElementById("uploadBtn");
+      const gridPreview = document.getElementById("gridPreview");
+
+      // 🌟 Inisialisasi Broadcast Channel untuk sinkronisasi antar-tab browser
+      const galleryChannel = new BroadcastChannel("scg_gallery_sync");
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files.length > 0) {
+          fileCount.innerText = `${fileInput.files.length} file terpilih siap diunggah.`;
+          uploadBtn.style.display = "inline-block";
+        }
+      });
+
+      uploadBtn.addEventListener("click", async () => {
+        const formData = new FormData();
+        for (let i = 0; i < fileInput.files.length; i++) {
+          formData.append("photos", fileInput.files[i]);
+        }
+
+        try {
+          const res = await fetch("/api/upload", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          alert(data.message);
+
+          fileInput.value = "";
+          fileCount.innerText = "";
+          uploadBtn.style.display = "none";
+
+          await fetchPhotos(); // Refresh grid preview di halaman setting
+
+          // 🌟 SIARKAN PESAN: Beritahu layar utama untuk memperbarui aliran foto secara instan
+          galleryChannel.postMessage({ action: "REFRESH_GALLERY" });
+        } catch (err) {
+          alert("Gagal mengupload file gambar.");
+        }
+      });
+
+      async function fetchPhotos() {
+        try {
+          const res = await fetch("/api/photos");
+          const photos = await res.json();
+          gridPreview.innerHTML = "";
+
+          photos.forEach((photo) => {
+            const card = document.createElement("div");
+            card.classList.add("img-card");
+            card.innerHTML = `
+            <img src="/assets/uploads/${photo}">
+            <button class="delete-btn" onclick="deletePhoto('${photo}')">HAPUS</button>
+        `;
+            gridPreview.appendChild(card);
+          });
+        } catch (err) {
+          console.error("Gagal memuat foto statis:", err);
+        }
+      }
+
+      async function deletePhoto(filename) {
+        if (
+          confirm("Apakah Anda yakin ingin menghapus foto ini dari galeri?")
+        ) {
+          try {
+            await fetch(`/api/photos/${filename}`, { method: "DELETE" });
+            await fetchPhotos();
+
+            // 🌟 SIARKAN PESAN: Beritahu layar utama bahwa ada foto yang dihapus
+            galleryChannel.postMessage({ action: "REFRESH_GALLERY" });
+          } catch (err) {
+            alert("Gagal menghapus foto.");
+          }
+        }
+      }
+
+      fetchPhotos();
+    </script>
+  </body>
+</html>

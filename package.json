@@ -1,0 +1,13 @@
+{
+  "name": "scg-digital-gallery",
+  "version": "1.0.0",
+  "description": "Premium Interactive Gallery for SCG Top 100 Customers",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.22.2",
+    "multer": "^2.2.0"
+  }
+}

@@ -1,427 +1,338 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const canvas = document.getElementById("photo-stream-canvas");
-  const ctx = canvas.getContext("2d");
+  // Inisialisasi
+  const container = document.body;
+  const scene = new THREE.Scene();
 
-  // ============================================================
-  // REGULASI UKURAN CANVAS RESPONSIF
-  // ============================================================
-  function resizeCanvas() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  }
-  resizeCanvas();
-  window.addEventListener("resize", resizeCanvas);
+  const camera = new THREE.PerspectiveCamera(
+    55,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1000,
+  );
+  camera.position.set(0, 0, 35);
 
-  // ============================================================
-  // CONFIGURATION ARUS MEMORI KONSISTEN (ANTI-GLITCH)
-  // ============================================================
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  const oldCanvas = document.getElementById("photo-stream-canvas");
+  if (oldCanvas) oldCanvas.remove();
+
+  renderer.domElement.id = "photo-stream-canvas";
+  renderer.domElement.style.position = "fixed";
+  renderer.domElement.style.top = "0";
+  renderer.domElement.style.left = "0";
+  renderer.domElement.style.width = "100%";
+  renderer.domElement.style.height = "100%";
+  renderer.domElement.style.zIndex = "1";
+  container.appendChild(renderer.domElement);
+
+  // Configurasi
   const CONFIG = {
-    totalPhotos: 24, // Total foto aktif di layar
-    horizontalGap: 110, // Jarak renggang horizontal antar foto agar rapi
-    borderColor: "#D4AF37", // Warna border emas premium
+    totalPhotos: 32,
+    horizontalGap: 0.38,
+    borderColor: 0xd4af37,
+    borderThickness: 0.4,
+    angularSpeed: 0.002,
 
-    trailFrequency: 0.0015, // Kelembutan kelokan gelombang energi jalur emas
-    trailAmplitude: 35, // Tinggi ayunan gelombang emas
+    radius: 34,
+    startAngle: -Math.PI * 0.5,
+    endAngle: Math.PI * 0.5,
+    maxSerongRadian: (45 * Math.PI) / 180,
 
-    // 3 LAPISAN BARIS (LANE) SEKALIGUS BERPERAN SEBAGAI LAYER KEDALAMAN
-    layers: [
-      {
-        id: 0,
-        name: "Baris 1 (Atas - Sedang)",
-        depthScale: 0.95, // Ukuran Sedang
-        speedMultiplier: 0.75, // Kecepatan konstan lapisan atas
-        opacity: 0.6,
-      },
-      {
-        id: 1,
-        name: "Baris 2 (Tengah - Besar)",
-        depthScale: 1.35, // Ukuran Besar (Fokus Utama)
-        speedMultiplier: 1.1, // Kecepatan lapisan tengah
-        opacity: 0.9,
-      },
-      {
-        id: 2,
-        name: "Baris 3 (Bawah - Sedang)",
-        depthScale: 1.05, // Ukuran Sedang-Besar
-        speedMultiplier: 0.9, // Kecepatan lapisan bawah
-        opacity: 0.75,
-      },
-    ],
+    topSterile: 0.2,
+    bottomSterile: 0.1,
+    randomXOffset: 2,
+    randomYOffset: 3,
+
+    targetZoomWidth: 10.0,
   };
+
+  const frustumHeight =
+    2 * Math.tan((camera.fov * Math.PI) / 180 / 2) * camera.position.z;
+  const minYArea = -frustumHeight / 2;
+  const usableHeight =
+    frustumHeight * (1 - (CONFIG.topSterile + CONFIG.bottomSterile));
+  const innerMinY = minYArea + frustumHeight * CONFIG.bottomSterile;
 
   let photos = [];
   let currentServerPhotos = [];
   let zoomedPhoto = null;
   let zoomTimeout = null;
 
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
   const galleryChannel = new BroadcastChannel("scg_gallery_sync");
+  const textureLoader = new THREE.TextureLoader();
 
-  // ============================================================
-  // FUNGSI PEMBUAT OBJEK FOTO INDIVIDUAL (DENGAN KUNCI POSISI FIXED)
-  // ============================================================
-  function createPhoto(index, imgElement, isInitial = false) {
-    const layerId = index % CONFIG.layers.length;
-    const layerCfg = CONFIG.layers[layerId];
+  //  Membuat border emas di foto
+  function createPhotoMesh(index, texture) {
+    const layerId = index % 4;
 
-    const baseWidth = 160;
-    const baseHeight = 100;
+    let baseWidth = 8.5;
+    let baseHeight = 5.3;
+    let zDepthOffset = 0;
+    let maxLayerOpacity = 1.0;
+    let brightnessColor = 0xffffff;
 
-    // Batas area steril tengah (20% atas, 20% bawah)
-    const minY = canvas.height * 0.2;
-    const maxY = canvas.height * 0.8;
-    const availableHeight = maxY - minY;
-
-    // Kunci posisi Y berdasarkan barisnya agar tidak melompat acak saat loop
-    const rowHeight = availableHeight / 3;
-    const baseYPosition = minY + layerId * rowHeight + rowHeight / 4;
-
-    let startX;
-    if (isInitial) {
-      const spacing = (canvas.width + 800) / CONFIG.totalPhotos;
-      startX = index * spacing - 100;
-    } else {
-      const rightmostX = getRightmostX();
-      startX = Math.max(canvas.width + 200, rightmostX + CONFIG.horizontalGap);
+    // Konfigurasi Dimensi & Kedalaman
+    if (layerId === 0) {
+      baseWidth = 8.0;
+      baseHeight = 5.0;
+      zDepthOffset = -4;
+      maxLayerOpacity = 0.8;
+      brightnessColor = 0xdddddd;
+    } else if (layerId === 1) {
+      baseWidth = 9.2;
+      baseHeight = 5.75;
+      zDepthOffset = 0;
+      maxLayerOpacity = 0.9;
+      brightnessColor = 0xeeeeee;
+    } else if (layerId === 2) {
+      baseWidth = 10.5;
+      baseHeight = 6.56;
+      zDepthOffset = 4;
+      maxLayerOpacity = 1.0;
+      brightnessColor = 0xffffff;
+    } else if (layerId === 3) {
+      baseWidth = 9.2;
+      baseHeight = 5.75;
+      zDepthOffset = 0;
+      maxLayerOpacity = 0.9;
+      brightnessColor = 0xeeeeee;
     }
 
-    const staticAngle = ((Math.random() * 8 - 4) * Math.PI) / 180;
+    const group = new THREE.Group();
+
+    // Border emas kotak
+    const borderGeo = new THREE.PlaneGeometry(
+      baseWidth + CONFIG.borderThickness,
+      baseHeight + CONFIG.borderThickness,
+    );
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: CONFIG.borderColor,
+      side: THREE.FrontSide,
+      transparent: true,
+      opacity: maxLayerOpacity,
+    });
+    const borderMesh = new THREE.Mesh(borderGeo, borderMat);
+    group.add(borderMesh);
+
+    // Foto kotak
+    const photoGeo = new THREE.PlaneGeometry(baseWidth, baseHeight);
+    const photoMat = new THREE.MeshBasicMaterial({
+      map: texture,
+      color: brightnessColor,
+      side: THREE.FrontSide,
+      transparent: true,
+      opacity: maxLayerOpacity,
+    });
+    const photoMesh = new THREE.Mesh(photoGeo, photoMat);
+    photoMesh.position.z = 0.03;
+    group.add(photoMesh);
+
+    // Posisi vertikal (Y) berdasarkan layerId
+    const sectionHeight = usableHeight / 4;
+    const visualRowIndex = 3 - layerId;
+    let centerSectionY =
+      innerMinY + visualRowIndex * sectionHeight + sectionHeight / 2;
+
+    // Penyesuaian posisi vertikal berdasarkan layerId
+    if (layerId === 1) centerSectionY += baseHeight * 0.1;
+    else if (layerId === 2) centerSectionY += baseHeight * 0.1;
+    else if (layerId === 3) centerSectionY += baseHeight * 0.1;
+
+    const randomY = (Math.random() * 2 - 1) * CONFIG.randomYOffset;
+    group.position.y = centerSectionY + randomY;
+
+    const randomXShift = (Math.random() * 2 - 1) * CONFIG.randomXOffset;
+    const itemIndexInLayer = Math.floor(index / 4);
+
+    const angleOffset =
+      CONFIG.startAngle +
+      itemIndexInLayer * CONFIG.horizontalGap +
+      randomXShift * 0.04;
+
+    // Posisi horizontal (X) dan kedalaman (Z) berdasarkan sudut
+    const initX = -Math.sin(angleOffset) * CONFIG.radius;
+    const initZ =
+      -Math.cos(angleOffset) * CONFIG.radius +
+      CONFIG.radius * 0.4 +
+      zDepthOffset;
+    group.position.x = initX;
+    group.position.z = initZ;
+
+    scene.add(group);
+
+    const scaleFactorNeeded = CONFIG.targetZoomWidth / baseWidth;
 
     return {
-      img: imgElement,
+      group: group,
+      photoMesh: photoMesh,
+      borderMesh: borderMesh,
       layerId: layerId,
-      progressX: startX,
-      baseY: baseYPosition,
-      baseW: baseWidth,
-      baseH: baseHeight,
-      targetAngle: staticAngle,
-
-      currentRenderX: startX,
-      currentRenderY: baseYPosition,
-      currentRenderW: baseWidth * layerCfg.depthScale,
-      currentRenderH: baseHeight * layerCfg.depthScale,
-      currentRenderAngle: staticAngle,
+      angle: angleOffset,
+      baseY: group.position.y,
+      zDepthOffset: zDepthOffset,
+      maxLayerOpacity: maxLayerOpacity,
+      baseWidth: baseWidth,
+      scaleFactorNeeded: scaleFactorNeeded,
       isZoomed: false,
     };
   }
 
-  function getRightmostX() {
-    if (photos.length === 0) return canvas.width;
-    return Math.max(...photos.map((p) => p.progressX));
-  }
-
-  // ============================================================
-  // LOAD DATABASE GAMBAR VIA API
-  // ============================================================
+  // Memuat dan inisialisasi galeri
   async function loadAndInitGallery(isUpdate = false) {
     try {
-      const res = await fetch("/api/photos");
-      const storedData = await res.json();
-      currentServerPhotos = storedData;
-
       let finalSources = [];
-      if (!currentServerPhotos || currentServerPhotos.length === 0) {
+      try {
+        const res = await fetch("/api/photos");
+        currentServerPhotos = await res.json();
+
+        if (!currentServerPhotos || currentServerPhotos.length === 0) {
+          finalSources = ["/assets/images/Frame Photo.png"];
+        } else {
+          finalSources = currentServerPhotos.map(
+            (filename) => `/assets/uploads/${filename}`,
+          );
+        }
+      } catch (e) {
         finalSources = ["/assets/images/Frame Photo.png"];
-      } else {
-        finalSources = currentServerPhotos.map(
-          (filename) => `/assets/uploads/${filename}`,
-        );
       }
 
       if (isUpdate) {
         photos.forEach((p, idx) => {
           const srcData = finalSources[idx % finalSources.length];
-          const img = new Image();
-          img.src = srcData;
-          img.onload = () => {
-            p.img = img;
-          };
+          textureLoader.load(srcData, (tex) => {
+            p.photoMesh.material.map = tex;
+            p.photoMesh.material.needsUpdate = true;
+          });
         });
         return;
       }
 
-      let loadedCount = 0;
-      const imageElements = [];
+      photos.forEach((p) => scene.remove(p.group));
+      photos = [];
 
       for (let i = 0; i < CONFIG.totalPhotos; i++) {
         const srcData = finalSources[i % finalSources.length];
-        const img = new Image();
-        img.src = srcData;
-        imageElements.push(img);
-
-        img.onload = () => {
-          loadedCount++;
-          if (loadedCount === CONFIG.totalPhotos) {
-            photos = [];
-            for (let j = 0; j < CONFIG.totalPhotos; j++) {
-              photos.push(createPhoto(j, imageElements[j], true));
-            }
-            animate();
-          }
-        };
-
-        img.onerror = () => {
-          loadedCount++;
-          if (loadedCount === CONFIG.totalPhotos) animate();
-        };
-
-        if (img.complete) img.onload();
+        const texture = textureLoader.load(
+          srcData,
+          undefined,
+          undefined,
+          () => {},
+        );
+        photos.push(createPhotoMesh(i, texture));
       }
     } catch (err) {
-      console.error("Gagal memuat Arus Memori Foto:", err);
+      console.error("Gagal memuat galeri:", err);
     }
   }
 
-  // ============================================================
-  // FUNGSI MENGGAMBAR JALUR CAHAYA EMAS (GOLDEN LIGHT TRAIL)
-  // ============================================================
-  function drawGoldenLightTrail() {
-    ctx.save();
-    ctx.beginPath();
-
-    const centerY = canvas.height * 0.2 + (canvas.height * 0.6) / 2;
-
-    for (let x = 0; x <= canvas.width + 200; x += 10) {
-      const waveOffset =
-        Math.sin(x * CONFIG.trailFrequency) * CONFIG.trailAmplitude;
-      const y = centerY + waveOffset;
-
-      if (x === 0) {
-        ctx.moveTo(x, y);
-      } else {
-        ctx.lineTo(x, y);
-      }
-    }
-
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.30)";
-    ctx.lineWidth = 5;
-    ctx.shadowColor = CONFIG.borderColor;
-    ctx.shadowBlur = 15;
-    ctx.stroke();
-
-    ctx.strokeStyle = "#FFF5CC";
-    ctx.lineWidth = 1.2;
-    ctx.shadowBlur = 0;
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  // ============================================================
-  // LOGIKA UTAMA ANIMASI CANVAS (60 FPS)
-  // ============================================================
+  // Animasi
   function animate() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    requestAnimationFrame(animate);
 
-    if (!zoomedPhoto) {
-      drawGoldenLightTrail();
-    }
+    //Cek apakah ada foto global yang sedang di-zoom
+    const isGalleryFrozen = zoomedPhoto !== null;
 
-    // 🌟 SELESAI: Render pakai array duplikat agar urutan klik array asli tidak rusak
-    const renderQueue = [...photos].sort((a, b) => {
-      if (a.isZoomed) return 1;
-      if (b.isZoomed) return -1;
-      return a.layerId === 1 ? 1 : b.layerId === 1 ? -1 : a.layerId - b.layerId;
-    });
-
-    const centerX = canvas.width / 2;
-
-    renderQueue.forEach((p) => {
-      const index = photos.indexOf(p);
-      const layerCfg = CONFIG.layers[p.layerId];
-      const waveOffset =
-        Math.sin(p.progressX * CONFIG.trailFrequency) * CONFIG.trailAmplitude;
-
-      let targetW = p.baseW * layerCfg.depthScale;
-      let targetH = p.baseH * layerCfg.depthScale;
-      let targetX = p.progressX;
-      let targetY = p.baseY + waveOffset;
-      let targetAngle = p.targetAngle;
-
+    photos.forEach((p, index) => {
       if (!p.isZoomed) {
-        const distanceToCenter = Math.abs(p.progressX + targetW / 2 - centerX);
-        const focusThreshold = canvas.width * 0.2;
-
-        if (distanceToCenter < focusThreshold) {
-          const focusFactor = 1 - distanceToCenter / focusThreshold;
-          targetW *= 1 + 0.15 * focusFactor;
-          targetH *= 1 + 0.15 * focusFactor;
+        // Jika galeri sedang di-zoom, hentikan pergerakan foto
+        if (isGalleryFrozen) {
+          return;
         }
-      }
 
-      if (!p.isZoomed) {
-        p.progressX -= 0.85 * layerCfg.speedMultiplier;
+        const speedMultiplier =
+          p.layerId === 2 ? 1.15 : p.layerId === 0 ? 0.85 : 1.0;
 
-        if (p.progressX + targetW < -200) {
-          const rightmostX = getRightmostX();
-          const resetX = Math.max(
-            canvas.width + 100,
-            rightmostX + CONFIG.horizontalGap,
-          );
+        // Ditambah (+) agar mengalir dari Kanan ke Kiri layar
+        p.angle += CONFIG.angularSpeed * speedMultiplier;
 
-          p.progressX = resetX;
-          p.currentRenderX = resetX;
+        // Jika sudut melewati batas akhir, reset ke sisi kanan layar
+        if (p.angle > CONFIG.endAngle) {
+          const sameLayerAngles = photos
+            .filter((photo) => photo.layerId === p.layerId && photo !== p)
+            .map((photo) => photo.angle);
 
-          if (currentServerPhotos.length > 0) {
+          const minAngleInLayer =
+            sameLayerAngles.length > 0
+              ? Math.min(...sameLayerAngles)
+              : CONFIG.startAngle;
+
+          // Reset sudut kembali mengantre ke sisi paling Kanan layar
+          p.angle = minAngleInLayer - CONFIG.horizontalGap;
+
+          // Reset posisi foto
+          const resetX = -Math.sin(p.angle) * CONFIG.radius;
+          const resetZ =
+            -Math.cos(p.angle) * CONFIG.radius +
+            CONFIG.radius * 0.4 +
+            p.zDepthOffset;
+          p.group.position.x = resetX;
+          p.group.position.z = resetZ;
+
+          if (currentServerPhotos && currentServerPhotos.length > 0) {
             const newImgSrc = `/assets/uploads/${currentServerPhotos[index % currentServerPhotos.length]}`;
-            if (p.img.src !== window.location.origin + newImgSrc) {
-              const freshImg = new Image();
-              freshImg.src = newImgSrc;
-              freshImg.onload = () => {
-                p.img = freshImg;
-              };
-            }
+            textureLoader.load(newImgSrc, (tex) => {
+              p.photoMesh.material.map = tex;
+              p.photoMesh.material.needsUpdate = true;
+            });
           }
         }
-      } else {
-        targetW = canvas.width * 0.35;
-        targetH = targetW * 0.625;
-        targetX = (canvas.width - targetW) / 2;
-        targetY = (canvas.height - targetH) / 2;
-        targetAngle = 0;
-      }
 
-      p.currentRenderX += (targetX - p.currentRenderX) * 0.08;
-      p.currentRenderY += (targetY - p.currentRenderY) * 0.08;
-      p.currentRenderW += (targetW - p.currentRenderW) * 0.08;
-      p.currentRenderH += (targetH - p.currentRenderH) * 0.08;
-      p.currentRenderAngle += (targetAngle - p.currentRenderAngle) * 0.08;
+        // Perhitungan posisi baru berdasarkan sudut
+        const targetX = -Math.sin(p.angle) * CONFIG.radius;
+        const targetZ =
+          -Math.cos(p.angle) * CONFIG.radius +
+          CONFIG.radius * 0.4 +
+          p.zDepthOffset;
 
-      ctx.save();
+        p.group.position.x += (targetX - p.group.position.x) * 0.08;
+        p.group.position.z += (targetZ - p.group.position.z) * 0.08;
+        p.group.position.y += (p.baseY - p.group.position.y) * 0.08;
 
-      if (zoomedPhoto) {
-        ctx.globalAlpha = p.isZoomed ? 1.0 : 0.25;
-      } else {
-        ctx.globalAlpha = layerCfg.opacity;
-      }
+        // Rotasi serong dinamis mengikuti kelengkungan
+        const progressRatio = targetX / CONFIG.radius;
+        const targetRotY = -progressRatio * CONFIG.maxSerongRadian;
+        p.group.rotation.y += (targetRotY - p.group.rotation.y) * 0.08;
+        p.group.rotation.x += (0 - p.group.rotation.x) * 0.08;
+        p.group.rotation.z += (0 - p.group.rotation.z) * 0.08;
 
-      ctx.filter = "none";
-
-      ctx.shadowColor = CONFIG.borderColor;
-      ctx.shadowBlur = p.isZoomed ? 35 : 8 * layerCfg.depthScale;
-      ctx.shadowOffsetY = p.isZoomed ? 12 : 4;
-
-      ctx.translate(
-        p.currentRenderX + p.currentRenderW / 2,
-        p.currentRenderY + p.currentRenderH / 2,
-      );
-      ctx.rotate(p.currentRenderAngle);
-
-      const radius = 10;
-      ctx.beginPath();
-      ctx.moveTo(-p.currentRenderW / 2 + radius, -p.currentRenderH / 2);
-      ctx.lineTo(p.currentRenderW / 2 - radius, -p.currentRenderH / 2);
-      ctx.quadraticCurveTo(
-        p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        p.currentRenderW / 2,
-        -p.currentRenderH / 2 + radius,
-      );
-      ctx.lineTo(p.currentRenderW / 2, p.currentRenderH / 2 - radius);
-      ctx.quadraticCurveTo(
-        p.currentRenderW / 2,
-        p.currentRenderH / 2,
-        p.currentRenderW / 2 - radius,
-        p.currentRenderH / 2,
-      );
-      ctx.lineTo(-p.currentRenderW / 2 + radius, p.currentRenderH / 2);
-      ctx.quadraticCurveTo(
-        -p.currentRenderW / 2,
-        p.currentRenderH / 2,
-        -p.currentRenderW / 2,
-        p.currentRenderH / 2 - radius,
-      );
-      ctx.lineTo(-p.currentRenderW / 2, -p.currentRenderH / 2 + radius);
-      ctx.quadraticCurveTo(
-        -p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        -p.currentRenderW / 2 + radius,
-        -p.currentRenderH / 2,
-      );
-      ctx.closePath();
-      ctx.clip();
-
-      if (p.img && p.img.complete) {
-        ctx.drawImage(
-          p.img,
-          -p.currentRenderW / 2,
-          -p.currentRenderH / 2,
-          p.currentRenderW,
-          p.currentRenderH,
+        p.group.scale.set(
+          p.group.scale.x + (1 - p.group.scale.x) * 0.08,
+          p.group.scale.y + (1 - p.group.scale.y) * 0.08,
+          1,
         );
+
+        const edgeFade = Math.cos(p.angle);
+        const finalOpacity = Math.max(0.0, edgeFade * 1.8) * p.maxLayerOpacity;
+        p.photoMesh.material.opacity = finalOpacity;
+        p.borderMesh.material.opacity = finalOpacity;
+      } else {
+        // diam jika foto sedang di-zoom
+        p.group.position.x += (0 - p.group.position.x) * 0.1;
+        p.group.position.y += (0 - p.group.position.y) * 0.1;
+        p.group.position.z += (22 - p.group.position.z) * 0.1;
+
+        p.group.rotation.x += (0 - p.group.rotation.x) * 0.1;
+        p.group.rotation.y += (0 - p.group.rotation.y) * 0.1;
+        p.group.rotation.z += (0 - p.group.rotation.z) * 0.1;
+
+        p.group.scale.x += (p.scaleFactorNeeded - p.group.scale.x) * 0.1;
+        p.group.scale.y += (p.scaleFactorNeeded - p.group.scale.y) * 0.1;
+
+        p.photoMesh.material.opacity = 1.0;
+        p.borderMesh.material.opacity = 1.0;
       }
-
-      const reflection = ctx.createLinearGradient(
-        -p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        p.currentRenderW / 2,
-        p.currentRenderH / 2,
-      );
-      reflection.addColorStop(0, "rgba(255, 255, 255, 0.18)");
-      reflection.addColorStop(0.3, "rgba(255, 255, 255, 0.04)");
-      reflection.addColorStop(0.5, "rgba(255, 255, 255, 0.00)");
-      ctx.fillStyle = reflection;
-      ctx.fillRect(
-        -p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        p.currentRenderW,
-        p.currentRenderH,
-      );
-
-      ctx.restore();
-      ctx.save();
-      ctx.globalAlpha = zoomedPhoto
-        ? p.isZoomed
-          ? 1.0
-          : 0.25
-        : layerCfg.opacity;
-      ctx.translate(
-        p.currentRenderX + p.currentRenderW / 2,
-        p.currentRenderY + p.currentRenderH / 2,
-      );
-      ctx.rotate(p.currentRenderAngle);
-
-      ctx.strokeStyle = CONFIG.borderColor;
-      ctx.lineWidth = p.isZoomed ? 3.5 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(-p.currentRenderW / 2 + radius, -p.currentRenderH / 2);
-      ctx.lineTo(p.currentRenderW / 2 - radius, -p.currentRenderH / 2);
-      ctx.quadraticCurveTo(
-        p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        p.currentRenderW / 2,
-        -p.currentRenderH / 2 + radius,
-      );
-      ctx.lineTo(p.currentRenderW / 2, p.currentRenderH / 2 - radius);
-      ctx.quadraticCurveTo(
-        p.currentRenderW / 2,
-        p.currentRenderH / 2,
-        p.currentRenderW / 2 - radius,
-        p.currentRenderH / 2,
-      );
-      ctx.lineTo(-p.currentRenderW / 2 + radius, p.currentRenderH / 2);
-      ctx.quadraticCurveTo(
-        -p.currentRenderW / 2,
-        p.currentRenderH / 2,
-        -p.currentRenderW / 2,
-        p.currentRenderH / 2 - radius,
-      );
-      ctx.lineTo(-p.currentRenderW / 2, -p.currentRenderH / 2 + radius);
-      ctx.quadraticCurveTo(
-        -p.currentRenderW / 2,
-        -p.currentRenderH / 2,
-        -p.currentRenderW / 2 + radius,
-        -p.currentRenderH / 2,
-      );
-      ctx.closePath();
-      ctx.stroke();
-
-      ctx.restore();
     });
 
-    requestAnimationFrame(animate);
+    renderer.render(scene, camera);
   }
 
-  loadAndInitGallery();
+  loadAndInitGallery().then(() => {
+    animate();
+  });
 
   galleryChannel.onmessage = (event) => {
     if (event.data && event.data.action === "REFRESH_GALLERY") {
@@ -429,13 +340,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  // ============================================================
-  // EVENT DETEKSI KLIK (SINKRON DI SEMUA BARIS)
-  // ============================================================
-  canvas.addEventListener("click", (event) => {
-    const rect = canvas.getBoundingClientRect();
-    const clickX = event.clientX - rect.left;
-    const clickY = event.clientY - rect.top;
+  // Klik untuk Zoom foto
+  window.addEventListener("click", (event) => {
+    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, camera);
 
     if (zoomedPhoto) {
       clearTimeout(zoomTimeout);
@@ -445,18 +355,23 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    // Pengecekan koordinat klik menggunakan array asli yang urutannya statis
-    for (let i = photos.length - 1; i >= 0; i--) {
-      const p = photos[i];
+    const childrenMeshes = [];
+    photos.forEach((p) => {
+      childrenMeshes.push(p.photoMesh);
+      childrenMeshes.push(p.borderMesh);
+    });
 
-      if (
-        clickX >= p.currentRenderX &&
-        clickX <= p.currentRenderX + p.currentRenderW &&
-        clickY >= p.currentRenderY &&
-        clickY <= p.currentRenderY + p.currentRenderH
-      ) {
-        p.isZoomed = true;
-        zoomedPhoto = p;
+    const intersects = raycaster.intersectObjects(childrenMeshes);
+
+    if (intersects.length > 0) {
+      const hitMesh = intersects[0].object;
+      const targetPhoto = photos.find(
+        (p) => p.photoMesh === hitMesh || p.borderMesh === hitMesh,
+      );
+
+      if (targetPhoto) {
+        targetPhoto.isZoomed = true;
+        zoomedPhoto = targetPhoto;
         document.body.classList.add("has-zoom-active");
 
         zoomTimeout = setTimeout(() => {
@@ -466,9 +381,13 @@ document.addEventListener("DOMContentLoaded", () => {
             document.body.classList.remove("has-zoom-active");
           }
         }, 4000);
-
-        break;
       }
     }
+  });
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
   });
 });
